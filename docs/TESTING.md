@@ -90,9 +90,7 @@ The following operations were performed during application testing:
 
 
 
-Additional testing should be completed for waste transactions, expiry alerts, and stock validation.
-
-
+Waste transactions and expiry alerts were subsequently tested successfully. Stock validation still requires additional testing.
 
 \## 5. Database Testing
 
