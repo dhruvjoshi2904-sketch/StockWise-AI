@@ -447,6 +447,79 @@ elif page == "Receive Stock":
 # -------------------------------------------------
 
 
+elif page == "Expiry Management":
+
+    st.header("📅 Expiry Management")
+    st.write("Monitor expired and upcoming-expiry inventory batches.")
+
+    try:
+        expiry_alerts = get_expiry_alerts()
+
+        if not expiry_alerts:
+            st.success("No expired or upcoming-expiry stock batches found.")
+        else:
+            expired = [
+                row for row in expiry_alerts
+                if row[4] == "EXPIRED"
+            ]
+
+            expiring_soon = [
+                row for row in expiry_alerts
+                if row[4] == "EXPIRING SOON"
+            ]
+
+            col1, col2 = st.columns(2)
+
+            col1.metric("Expired Batches", len(expired))
+            col2.metric("Expiring Soon", len(expiring_soon))
+
+            st.divider()
+
+            if expired:
+                st.subheader("🔴 Expired Products")
+                expired_df = pd.DataFrame(
+                    expired,
+                    columns=[
+                        "Product Name",
+                        "Batch Code",
+                        "Available Quantity",
+                        "Expiry Date",
+                        "Status"
+                    ]
+                )
+                st.dataframe(expired_df, use_container_width=True)
+
+            if expiring_soon:
+                st.subheader("🟡 Upcoming Expiry")
+                soon_df = pd.DataFrame(
+                    expiring_soon,
+                    columns=[
+                        "Product Name",
+                        "Batch Code",
+                        "Available Quantity",
+                        "Expiry Date",
+                        "Status"
+                    ]
+                )
+                st.dataframe(soon_df, use_container_width=True)
+
+            st.subheader("All Expiry Alerts")
+            all_df = pd.DataFrame(
+                expiry_alerts,
+                columns=[
+                    "Product Name",
+                    "Batch Code",
+                    "Available Quantity",
+                    "Expiry Date",
+                    "Status"
+                ]
+            )
+            st.dataframe(all_df, use_container_width=True)
+
+    except Exception as error:
+        st.error(f"Unable to load expiry information: {error}")
+
+
 # -------------------------------------------------
 # RECORD SALE / WASTE
 # -------------------------------------------------
