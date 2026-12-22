@@ -1,132 +1,69 @@
-\# StockWise AI - Software Testing Documentation
+# StockWise AI - Software Testing Documentation
 
+## 1. Introduction
 
+This document records the functional and database testing performed for StockWise AI. Results are separated into previously observed checks, new automated validation tests, and database integration checks that still need to be executed.
 
-\## 1. Introduction
-
-
-
-This document describes the testing activities performed for the StockWise AI inventory management system.
-
-
-
-The purpose of testing is to verify that the application functions correctly, database operations work as expected, and inventory quantities remain accurate.
-
-
-
-\## 2. Testing Environment
-
-
+## 2. Testing environment
 
 | Component | Technology |
-
 |---|---|
-
 | Operating System | Windows |
-
 | Programming Language | Python |
-
 | User Interface | Streamlit |
-
 | Database | PostgreSQL |
-
 | Database Connector | Psycopg |
-
 | Testing Environment | Local development environment |
 
+## 3. Previously observed functional checks
 
+The following operations were previously confirmed during local application use:
 
-\## 3. Functional Testing
+- PostgreSQL database connection.
+- Dashboard statistics displayed.
+- A test product was created.
+- Inventory batches were received and reflected in product stock.
+- A `SELL` movement was recorded and stock decreased.
+- A `WASTE` movement was recorded and stock decreased.
+- Expiry Management and Reports & Insights pages displayed.
 
+These observations do not constitute a complete automated test suite.
 
+## 4. Resit additions
 
-| Test ID | Feature | Expected Result |
+The resit update adds:
+- Positive whole-number validation for batch IDs and quantities.
+- Validation of supported movement types (`SELL` and `WASTE`).
+- A check that the batch exists.
+- A check that available stock is sufficient before a movement.
+- Row locking with `SELECT ... FOR UPDATE` during the balance check.
+- Retention of the PostgreSQL trigger as the database-level safeguard.
+- Input validation for stock receiving.
+- Automated unit tests for input validation.
+- A corrected dashboard aggregation query to avoid multiplying batch values.
 
-|---|---|---|
+## 5. Automated unit tests
 
-| TC01 | Database connection | Application connects to PostgreSQL successfully. |
+Run:
 
-| TC02 | Dashboard | Displays inventory statistics and charts. |
+```powershell
+python -m pip install pytest
+python -m pytest tests/test_inventory_validation.py -v
+```
 
-| TC03 | Product management | New products can be added. |
+Record the actual result after running the command. Do not report a pass until the test output confirms it.
 
-| TC04 | Stock receiving | New inventory batches are recorded. |
+## 6. Database integration test cases
 
-| TC05 | Inventory update | Received quantities increase available stock. |
+| Test ID | Test | Expected result | Status |
+|---|---|---|---|
+| DB01 | Valid sale within available stock | Quantity decreases correctly | To execute |
+| DB02 | Sale greater than available stock | Rejected; quantity unchanged | To execute |
+| DB03 | Zero, negative, or decimal movement quantity | Rejected | To execute |
+| DB04 | Nonexistent batch ID | Rejected | To execute |
+| DB05 | Valid stock receipt | One receipt movement; quantity increases once | To execute |
+| DB06 | Invalid receipt quantity or negative cost | Rejected | To execute |
 
-| TC06 | Sales management | Selling products reduces stock. |
+## 7. Conclusion
 
-| TC07 | Waste management | Wasted quantities reduce stock. |
-
-| TC08 | Expiry management | Expired and upcoming-expiry batches can be identified. |
-
-| TC09 | Reports and insights | Inventory reports and suggestions are displayed. |
-
-| TC10 | Stock validation | Transactions cannot reduce stock below zero. |
-
-
-
-\## 4. Tests Performed
-
-
-
-The following operations were performed during application testing:
-
-
-
-\- PostgreSQL database connection was verified.
-
-\- Dashboard statistics were displayed.
-
-\- A test product was created successfully.
-
-\- Multiple inventory batches were added.
-
-\- Received quantities were reflected in inventory.
-
-\- A sales transaction was recorded successfully.
-
-\- Inventory quantities were updated after the sales transaction.
-
-
-
-Waste transactions and expiry alerts were subsequently tested successfully. Stock validation still requires additional testing.
-
-\## 5. Database Testing
-
-
-
-The database was checked for:
-
-
-
-\- Six main database tables.
-
-\- Primary key and foreign key relationships.
-
-\- Unique constraints.
-
-\- Quantity validation constraints.
-
-\- Inventory update trigger.
-
-\- Low-stock reporting view.
-
-\- Expiry alert reporting view.
-
-
-
-\## 6. Conclusion
-
-
-
-The application has been developed with inventory management, supplier management, batch tracking, stock movement recording, expiry monitoring, and reporting functionality.
-
-
-
-Initial functional checks confirmed that the database connection, product creation, stock receiving, and sales operations work in the local development environment.
-
-
-
-Further testing is required to verify all remaining scenarios before final submission.
-
+The application already supports product management, stock receiving, sales, waste recording, expiry monitoring, and reporting. The resit additions strengthen validation and transaction safety. Final database integration results must be recorded after the tests are run locally.

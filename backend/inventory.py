@@ -1,5 +1,35 @@
-
 from backend.db import get_connection
+
+
+def _require_positive_integer(value, field_name):
+    """Reject booleans, non-integers, zero, and negative values."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive whole number.")
+
+
+def _validate_movement_input(batch_id, movement_type, quantity):
+    _require_positive_integer(batch_id, "Batch ID")
+    _require_positive_integer(quantity, "Quantity")
+
+    if movement_type not in ("SELL", "WASTE"):
+        raise ValueError("Movement type must be SELL or WASTE.")
+
+
+def _validate_receive_input(product_id, supplier_id, batch_code, quantity, unit_cost):
+    _require_positive_integer(product_id, "Product ID")
+    _require_positive_integer(supplier_id, "Supplier ID")
+    _require_positive_integer(quantity, "Quantity")
+
+    if not isinstance(batch_code, str) or not batch_code.strip():
+        raise ValueError("Batch code cannot be empty.")
+
+    try:
+        cost = float(unit_cost)
+    except (TypeError, ValueError):
+        raise ValueError("Unit cost must be a valid non-negative number.") from None
+
+    if cost < 0:
+        raise ValueError("Unit cost cannot be negative.")
 
 
 def get_all_products():
@@ -57,14 +87,18 @@ def get_movements():
 def get_categories():
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT category_id, category_name FROM categories ORDER BY category_name")
+            cur.execute(
+                "SELECT category_id, category_name FROM categories ORDER BY category_name"
+            )
             return cur.fetchall()
 
 
 def get_suppliers():
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT supplier_id, supplier_name FROM suppliers ORDER BY supplier_name")
+            cur.execute(
+                "SELECT supplier_id, supplier_name FROM suppliers ORDER BY supplier_name"
+            )
             return cur.fetchall()
 
 
@@ -79,9 +113,15 @@ def add_product(name, sku, category_id, price, minimum_stock):
             cur.execute(query, (name, sku, category_id, price, minimum_stock))
 
 
-
-
 def receive_stock(product_id, supplier_id, batch_code, quantity, unit_cost, expiry_date):
+    """
+    Record a received batch and its RECEIVE movement in one transaction.
+
+    The database trigger increases quantity_on_hand. If any statement fails,
+    the connection context rolls the whole transaction back.
+    """
+    _validate_receive_input(product_id, supplier_id, batch_code, quantity, unit_cost)
+
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -103,7 +143,7 @@ def receive_stock(product_id, supplier_id, batch_code, quantity, unit_cost, expi
                 VALUES (%s, %s, %s, %s, 0, %s)
                 RETURNING batch_id;
                 """,
-                (product_id, supplier_id, batch_code, expiry_date, unit_cost),
+                (product_id, supplier_id, batch_code.strip(), expiry_date, unit_cost),
             )
             batch_id = cur.fetchone()[0]
 
@@ -117,21 +157,46 @@ def receive_stock(product_id, supplier_id, batch_code, quantity, unit_cost, expi
             )
 
 
-
-
 def record_movement(batch_id, movement_type, quantity, notes=""):
-    if movement_type not in ("SELL", "WASTE"):
-        raise ValueError("Invalid movement type.")
+    """
+    Record a sale or waste movement after checking the batch balance.
+
+    SELECT ... FOR UPDATE locks the batch row while its available quantity is
+    checked. The trigger remains the final database-level safeguard, so a
+    concurrent transaction cannot reduce stock below zero.
+    """
+    _validate_movement_input(batch_id, movement_type, quantity)
 
     with get_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT quantity_on_hand
+                FROM inventory_batches
+                WHERE batch_id = %s
+                FOR UPDATE;
+                """,
+                (batch_id,),
+            )
+            batch = cur.fetchone()
+
+            if batch is None:
+                raise ValueError("The selected inventory batch does not exist.")
+
+            available_quantity = batch[0]
+            if quantity > available_quantity:
+                raise ValueError(
+                    f"Insufficient stock. Available: {available_quantity}; "
+                    f"requested: {quantity}."
+                )
+
             cur.execute(
                 """
                 INSERT INTO stock_movements
                     (batch_id, movement_type, quantity, notes)
                 VALUES (%s, %s, %s, %s);
                 """,
-                (batch_id, movement_type, quantity, notes),
+                (batch_id, movement_type, quantity, notes.strip() if notes else ""),
             )
 
 
@@ -151,22 +216,27 @@ def get_batches():
 
 
 def get_dashboard_summary():
+    # Aggregate batches before joining to products to avoid multiplying values.
+    query = """
+        WITH product_stock AS (
+            SELECT
+                product_id,
+                SUM(quantity_on_hand) AS total_quantity,
+                SUM(quantity_on_hand * unit_cost) AS total_cost_value
+            FROM inventory_batches
+            GROUP BY product_id
+        )
+        SELECT
+            COUNT(p.product_id),
+            COALESCE(SUM(ps.total_quantity), 0),
+            COUNT(*) FILTER (
+                WHERE COALESCE(ps.total_quantity, 0) <= p.minimum_stock
+            ),
+            COALESCE(SUM(ps.total_cost_value), 0)
+        FROM products p
+        LEFT JOIN product_stock ps ON ps.product_id = p.product_id;
+    """
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("""
-                SELECT
-                    COUNT(DISTINCT p.product_id),
-                    COALESCE(SUM(b.quantity_on_hand), 0),
-                    COUNT(DISTINCT CASE
-                        WHEN COALESCE(stock.total, 0) <= p.minimum_stock
-                        THEN p.product_id END),
-                    COALESCE(SUM(b.quantity_on_hand * b.unit_cost), 0)
-                FROM products p
-                LEFT JOIN inventory_batches b ON b.product_id = p.product_id
-                LEFT JOIN (
-                    SELECT product_id, SUM(quantity_on_hand) AS total
-                    FROM inventory_batches
-                    GROUP BY product_id
-                ) stock ON stock.product_id = p.product_id;
-            """)
+            cur.execute(query)
             return cur.fetchone()
